@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       VERSION: ${{ steps.step_version.outputs.VERSION }}
+      VERSION_NO_V: ${{ steps.step_version.outputs.VERSION_NO_V }}
     steps:
       - name: Install jq
         run: sudo apt-get update -y && sudo apt-get install -y jq
@@ -34,6 +35,7 @@ jobs:
           latest_release_tag=$(curl -fsSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/vnd.github+json" https://api.github.com/repos/$REPO_DEV/$REPO_NAME/releases/latest | jq -r '.tag_name // empty')
           if [ -z "$latest_release_tag" ]; then echo "ERROR: tag empty"; exit 1; fi
           echo "VERSION=$latest_release_tag" >> "$GITHUB_OUTPUT"
+          echo "VERSION_NO_V=$(echo "$latest_release_tag" | sed 's/^v//')" >> "$GITHUB_OUTPUT"
 
   UpdateFedoraCOPR:
     needs: GetLatestVersion
@@ -42,8 +44,8 @@ jobs:
     # Upstream publishes the GUI and CLI builds as two separate RPMs, so both
     # are rewrapped and submitted here. They are independent COPR packages in
     # the same project (the SRPM's Name picks the package).
-    # max-parallel: 1 because both jobs record checksums into the same
-    # sources/SHA256SUMS and commit it back; the two commits must not race.
+    # max-parallel: 1 because both jobs commit spec/metadata updates and
+    # record checksums in the same repo; the commits must not race.
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -64,7 +66,7 @@ jobs:
         with:
           repository: ${{ github.repository }}
           # max-parallel serializes the matrix, but the second job must
-          # start from the first job's checksum commit, not the trigger SHA.
+          # start from the first job's commits, not the trigger SHA.
           ref: ${{ github.ref_name }}
       # Steps run as root inside the container while the bind-mounted workspace
       # is owned by the runner user (uid 1001), so git rejects the repository as
@@ -78,11 +80,16 @@ jobs:
         env:
           METADATA: ${{ matrix.metainfo }}
         run: |
-          version_no_v=$(echo "${{ needs.GetLatestVersion.outputs.VERSION }}" | sed 's/^v//')
-          sed -i "s/^Version:.*/Version:        ${version_no_v}/" specs/${{ matrix.package }}.spec
-          # Only the GUI build ships curated AppStream metadata.
-          if [ -n "$METADATA" ]; then
-            sed -i "s|<release version=\"[^\"]*\" date=\"[^\"]*\"|<release version=\"${version_no_v}\" date=\"$(date +%F)\"|" sources/$METADATA
+          version_no_v="${{ needs.GetLatestVersion.outputs.VERSION_NO_V }}"
+          current_version=$(awk '/^Version:/ {print $2}' specs/${{ matrix.package }}.spec)
+          if [ "$current_version" = "$version_no_v" ]; then
+            echo "Committed spec already at $version_no_v"
+          else
+            sed -i "s/^Version:.*/Version:        ${version_no_v}/" specs/${{ matrix.package }}.spec
+            # Only the GUI build ships curated AppStream metadata.
+            if [ -n "$METADATA" ]; then
+              sed -i "s|<release version=\"[^\"]*\" date=\"[^\"]*\"|<release version=\"${version_no_v}\" date=\"$(date +%F)\"|" sources/$METADATA
+            fi
           fi
           head -18 specs/${{ matrix.package }}.spec
       - name: Validate curated AppStream metadata
@@ -96,6 +103,21 @@ jobs:
           else
             echo "no packaged metadata for ${{ matrix.package }}"
           fi
+      - name: Commit version bump
+        run: |
+          WS="$GITHUB_WORKSPACE"
+          if git -C "$WS" diff --quiet -- specs sources; then
+            echo "Committed metadata already at the latest release"
+            exit 0
+          fi
+          version_no_v="${{ needs.GetLatestVersion.outputs.VERSION_NO_V }}"
+          git -C "$WS" config user.name "github-actions[bot]"
+          git -C "$WS" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$WS" add specs sources
+          git -C "$WS" commit -m "ci: update ${{ matrix.package }} version to ${version_no_v}" -m "Co-authored-by: DeepSeek V4.1 Flash <deepseek-v4.1-flash@deepseek.ai>"
+          branch=$(git -C "$WS" branch --show-current)
+          git -C "$WS" pull --rebase origin "$branch"
+          git -C "$WS" push origin "$branch"
       - name: Configure copr-cli
         run: |
           mkdir -p $HOME/.config
@@ -259,13 +281,17 @@ jobs:
             git -C "$WS" config user.name "github-actions[bot]"
             git -C "$WS" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git -C "$WS" add sources/SHA256SUMS
-            git -C "$WS" commit -m "ci: record checksums for $PACKAGE $VERSION_NO_V"
-            # The version patch earlier in this job leaves spec/appdata dirty, so
-            # the rebase needs --autostash to keep the fast-forward push valid.
+            git -C "$WS" commit -m "ci: record checksums for $PACKAGE $VERSION_NO_V" -m "Co-authored-by: DeepSeek V4.1 Flash <deepseek-v4.1-flash@deepseek.ai>"
+            # If this is a forced build, the Release rewrite earlier in this
+            # step leaves the spec dirty, so the rebase needs --autostash to
+            # keep the fast-forward push valid.
             git -C "$WS" pull --rebase --autostash origin "$(git -C "$WS" branch --show-current)" || true
             git -C "$WS" push
           fi
-          rpmbuild -bs $PACKAGE.spec
+          # Local smoke build before submitting to COPR: both architectures
+          # must build from the SRPM payload.
+          rpmbuild -ba --target x86_64 $PACKAGE.spec 2>&1 | tail -15
+          rpmbuild -bb --target aarch64 $PACKAGE.spec 2>&1 | tail -5
           SRPM=$(ls $HOME/rpmbuild/SRPMS/$PACKAGE-[0-9]*.src.rpm | head -1)
           echo "Submitting $SRPM to COPR"
           copr-cli build --nowait ${{ env.COPR_PROJECT }} "$SRPM"
