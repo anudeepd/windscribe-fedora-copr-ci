@@ -176,6 +176,9 @@ install -Dm0644 %{SOURCE3} %{buildroot}%{_sysusersdir}/windscribe.conf
 # both architectures. The add-determinism hook is unset above, so they ship
 # exactly as upstream built them (no regenerated links, no dropped ones).
 /usr/lib/.build-id/
+%dir /usr/lib/NetworkManager
+%dir /usr/lib/NetworkManager/conf.d
+/usr/lib/NetworkManager/conf.d/90-windscribe.conf
 %{_sysusersdir}/windscribe.conf
 %{_unitdir}/windscribe-helper.service
 %{_presetdir}/69-windscribe-helper.preset
@@ -203,6 +206,11 @@ killall -q Windscribe || :
 # marker (it then falls back to a Debian value and tries apt).
 ln -sf /opt/windscribe/windscribe-cli %{_bindir}/windscribe-cli
 mkdir -p /etc/windscribe
+# Reload NetworkManager's config when it is running so the shipped drop-in
+# applies without a restart, as upstream's %post does.
+if systemctl is-active --quiet NetworkManager; then
+    nmcli general reload conf >/dev/null 2>&1 || :
+fi
 %ifarch x86_64
 printf 'linux_rpm_x64_cli\n' > /etc/windscribe/platform
 %endif

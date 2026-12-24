@@ -179,6 +179,9 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/com.windscribe.deskto
 # both architectures. The add-determinism hook is unset above, so they ship
 # exactly as upstream built them (no regenerated links, no dropped ones).
 /usr/lib/.build-id/
+%dir /usr/lib/NetworkManager
+%dir /usr/lib/NetworkManager/conf.d
+/usr/lib/NetworkManager/conf.d/90-windscribe.conf
 # Upstream marks this autostart entry as a config file.
 %config(noreplace) /etc/windscribe/autostart/windscribe.desktop
 %{_sysusersdir}/windscribe.conf
@@ -204,6 +207,11 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/com.windscribe.deskto
 # marker (it then falls back to a Debian value and tries apt).
 ln -sf /opt/windscribe/windscribe-cli %{_bindir}/windscribe-cli
 mkdir -p /etc/windscribe
+# Reload NetworkManager's config when it is running so the shipped drop-in
+# applies without a restart, as upstream's %post does.
+if systemctl is-active --quiet NetworkManager; then
+    nmcli general reload conf >/dev/null 2>&1 || :
+fi
 %ifarch x86_64
 printf 'linux_rpm_x64\n' > /etc/windscribe/platform
 %endif

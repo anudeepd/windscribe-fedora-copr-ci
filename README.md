@@ -132,7 +132,9 @@ their effects are expressed declaratively instead:
 
 Everything the scriptlets did at runtime is kept, via Fedora's systemd macros
 and the parts no declarative equivalent exists for: the helper service is
-preset on install and restarted on install/upgrade, `%preun` still runs
+preset on install and restarted on install/upgrade, NetworkManager reloads
+its configuration on install/upgrade when it is running so the shipped
+`90-windscribe.conf` takes effect without a restart, `%preun` still runs
 `helper --reset-mac-addresses` before the files go away, and `%postun` still
 cleans up `/var/log/windscribe`, `/var/lib/windscribe` and the generated VPN
 config on upgrade (the CLI build also kills a running client first, as upstream
