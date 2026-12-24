@@ -47,7 +47,7 @@
 %global __arch_install_post %{_rpmconfigdir}/check-buildroot
 
 Name:           windscribe
-Version:        2.24.13
+Version:        2.26.9
 Release:        %autorelease
 Summary:        VPN client with a desktop GUI
 License:        GPL-2.0-only
