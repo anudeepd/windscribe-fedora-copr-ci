@@ -26,6 +26,6 @@
     <binary>Windscribe</binary>
   </provides>
   <releases>
-    <release version="2.26.9" date="2026-12-24"/>
+    <release version="2.26.9" date="2026-12-23"/>
   </releases>
 </component>
