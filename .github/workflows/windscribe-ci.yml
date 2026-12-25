@@ -100,6 +100,9 @@ jobs:
             echo "SPEC_VERSION_NEWER=true" >> "$GITHUB_ENV"
           else
             sed -i "s/^Version:.*/Version:        ${version_no_v}/" specs/${{ matrix.package }}.spec
+            # Keep the top changelog entry coherent with the patched Version so
+            # rpmlint's incoherent-version-in-changelog check stays clean.
+            sed -i -E "0,/^(\* .* - )[0-9][0-9.]*-[0-9]+$/s//\1${version_no_v}-1/" specs/${{ matrix.package }}.spec
             # Only the GUI build ships curated AppStream metadata.
             if [ -n "$METADATA" ]; then
               sed -i "s|<release version=\"[^\"]*\" date=\"[^\"]*\"|<release version=\"${version_no_v}\" date=\"${RELEASE_DATE}\"|" sources/$METADATA

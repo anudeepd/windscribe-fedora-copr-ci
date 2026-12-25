@@ -254,7 +254,7 @@ fi
 %systemd_postun_with_restart windscribe-helper.service
 
 %changelog
-* Sun Sep 27 2026 Anudeep D <anudeepd2@gmail.com> - 2.24.13-1
+* Sun Sep 27 2026 Anudeep D <anudeepd2@gmail.com> - 2.26.9-1
 - Create /usr/bin/windscribe-cli and /etc/windscribe/platform from %post and
   leave them unowned, as upstream does. Owning them made rpm delete them after
   the vendor RPM's %post recreated them when an in-app update replaced this
